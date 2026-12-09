@@ -1,13 +1,47 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
+
 <head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Employee Directory</title>
+
+    <!-- Connect CSS -->
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
 </head>
 
 <body>
-    <h1>Welcome to Employee Directory</h1>
 
-    <p>My first web application using Python and Flask!</p>
+    <main class="container">
+
+        <header class="page-header">
+            <div>
+                <h1>Welcome to Employee Directory</h1>
+                <p class="subtitle">
+                    Manage your employees efficiently.
+                </p>
+            </div>
+        </header>
+
+        <section class="card">
+
+            <h2>Employee Management System</h2>
+
+            <p>
+                My first web application using Python and Flask!
+            </p>
+
+            <p>
+                We are building an employee management
+                application using Flask and PostgreSQL.
+            </p>
+
+        </section>
+
+    </main>
 
 </body>
 </html>
