@@ -1,369 +1,237 @@
+import os
+import asyncio
+import time
+from decimal import Decimal, InvalidOperation
 
-# ==========================================
-# 1. IMPORT REQUIRED LIBRARIES
-# ==========================================
-
-from flask import Flask, render_template, jsonify, request
+from flask import Flask, request, jsonify, g
 from flask_sqlalchemy import SQLAlchemy
 from dotenv import load_dotenv
-from sqlalchemy.exc import IntegrityError
-from decimal import Decimal, InvalidOperation
-import os
-
-
-# ==========================================
-# 2. CREATE FLASK APPLICATION
-# ==========================================
-
-app = Flask(__name__)
-
-
-# ==========================================
-# 3. LOAD ENVIRONMENT VARIABLES
-# ==========================================
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError, IntegrityError
 
 load_dotenv()
 
-app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL')
+app = Flask(__name__)
 
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+DATABASE_URL = os.getenv("DATABASE_URL")
 
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL is missing from .env file")
 
-# ==========================================
-# 4. CONNECT FLASK WITH DATABASE
-# ==========================================
+app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 db = SQLAlchemy(app)
 
 
-# ==========================================
-# 5. CREATE EMPLOYEE MODEL
-# ==========================================
-
 class Employee(db.Model):
+    __tablename__ = "employees"
 
-    __tablename__ = 'employees'
-
-    id = db.Column(db.BigInteger, primary_key=True)
-
+    id = db.Column(db.BigInteger, primary_key=True, autoincrement=True)
     name = db.Column(db.String(100), nullable=False)
-
     email = db.Column(db.String(255), unique=True, nullable=False)
-
     department = db.Column(db.String(100), nullable=False)
-
     salary = db.Column(db.Numeric(12, 2), nullable=False)
 
 
-# ==========================================
-# 6. HELPER FUNCTION
-# CONVERT EMPLOYEE OBJECT INTO JSON
-# ==========================================
-
-def employee_to_dict(employee):
-
-    return {
-        "id": employee.id,
-        "name": employee.name,
-        "email": employee.email,
-        "department": employee.department,
-        "salary": float(employee.salary)
-    }
+@app.before_request
+def before_request():
+    g.start_time = time.perf_counter()
+    print("Request started:", request.method, request.path)
 
 
-# ==========================================
-# 7. HOME PAGE
-# ==========================================
+@app.after_request
+def after_request(response):
+    duration = time.perf_counter() - g.start_time
+    response.headers["X-Response-Time"] = str(round(duration, 4))
+    print("Request completed:", response.status_code)
+    return response
 
-@app.route('/')
+
+@app.route("/", methods=["GET"])
 def home():
+    return jsonify({
+        "message": "Employee Management API is running"
+    })
 
-    return render_template('index.html')
+
+@app.route("/api/health", methods=["GET"])
+def health():
+    return jsonify({
+        "success": True,
+        "message": "Server is working"
+    })
 
 
-# ==========================================
-# 8. TEST DATABASE CONNECTION
-# ==========================================
-
-@app.route('/test-db', methods=['GET'])
-def test_db():
-
+@app.route("/test-db", methods=["GET"])
+def test_database():
     try:
-
-        db.session.execute(db.text('SELECT 1'))
+        db.session.execute(text("SELECT 1"))
 
         return jsonify({
-            "message": "PostgreSQL connected successfully!"
-        }), 200
+            "success": True,
+            "message": "PostgreSQL connected successfully"
+        })
 
-    except Exception as e:
-
+    except SQLAlchemyError:
         db.session.rollback()
 
         return jsonify({
-            "error": str(e)
+            "success": False,
+            "message": "Database connection failed"
         }), 500
 
 
-# ==========================================
-# 9. GET ALL EMPLOYEES
-# ==========================================
-
-@app.route('/api/employees', methods=['GET'])
+@app.route("/api/employees", methods=["GET"])
 def get_employees():
+    try:
+        employees = Employee.query.all()
 
-    employees = db.session.execute(
-        db.select(Employee).order_by(Employee.id)
-    ).scalars().all()
+        result = []
 
-    employee_list = [
-        employee_to_dict(employee)
-        for employee in employees
-    ]
-
-    return jsonify(employee_list), 200
-
-
-# ==========================================
-# 10. GET EMPLOYEE BY ID
-# ========================================== 
-
-@app.route('/api/employees/<int:employee_id>', methods=['GET'])
-def get_employee(employee_id):
-
-    employee = db.session.get(Employee, employee_id)
-
-    if employee is None:
+        for employee in employees:
+            result.append({
+                "id": employee.id,
+                "name": employee.name,
+                "email": employee.email,
+                "department": employee.department,
+                "salary": float(employee.salary)
+            })
 
         return jsonify({
-            "error": "Employee not found"
-        }), 404
+            "success": True,
+            "employees": result
+        })
 
-    return jsonify(employee_to_dict(employee)), 200
+    except SQLAlchemyError:
+        db.session.rollback()
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to fetch employees"
+        }), 500
 
 
-# ==========================================
-# 11. POST - ADD NEW EMPLOYEE
-# ==========================================
-
-@app.route('/api/employees', methods=['POST'])
-def add_employee():
-
+@app.route("/api/employees", methods=["POST"])
+def create_employee():
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
-
         return jsonify({
-            "error": "Valid JSON body required"
+            "success": False,
+            "message": "Request body must be a JSON object"
         }), 400
 
-    required_fields = [
-        'name',
-        'email',
-        'department',
-        'salary'
-    ]
+    required_fields = ["name", "email", "department", "salary"]
 
-    if not all(field in data for field in required_fields):
+    for field in required_fields:
+        if field not in data:
+            return jsonify({
+                "success": False,
+                "message": f"{field} is required"
+            }), 400
 
-        return jsonify({
-            "error": "All employee fields are required"
-        }), 400
-
-    name = data['name']
-    email = data['email']
-    department = data['department']
-
-    if not all(
-        isinstance(value, str) and value.strip()
-        for value in [name, email, department]
-    ):
-
-        return jsonify({
-            "error": "Name, email and department must be non-empty strings"
-        }), 400
+    for field in ["name", "email", "department"]:
+        if not isinstance(data[field], str) or not data[field].strip():
+            return jsonify({
+                "success": False,
+                "message": f"{field} must be a non-empty string"
+            }), 400
 
     try:
-
-        salary = Decimal(str(data['salary']))
+        salary = Decimal(str(data["salary"]))
 
         if not salary.is_finite() or salary < 0:
-
             raise ValueError
 
     except (InvalidOperation, ValueError, TypeError):
-
         return jsonify({
-            "error": "Salary must be a valid non-negative number"
+            "success": False,
+            "message": "Salary must be a valid non-negative number"
         }), 400
 
-    new_employee = Employee(
-        name=name.strip(),
-        email=email.strip(),
-        department=department.strip(),
+    employee = Employee(
+        name=data["name"].strip(),
+        email=data["email"].strip(),
+        department=data["department"].strip(),
         salary=salary
     )
 
     try:
-
-        db.session.add(new_employee)
-
+        db.session.add(employee)
         db.session.commit()
 
         return jsonify({
-            "message": "Employee added successfully",
-            "employee": employee_to_dict(new_employee)
+            "success": True,
+            "message": "Employee created successfully",
+            "employee": {
+                "id": employee.id,
+                "name": employee.name,
+                "email": employee.email,
+                "department": employee.department,
+                "salary": float(employee.salary)
+            }
         }), 201
 
     except IntegrityError:
-
         db.session.rollback()
 
         return jsonify({
-            "error": "Email already exists. Use a different email."
+            "success": False,
+            "message": "Email already exists or database constraint failed"
         }), 409
 
-    except Exception as e:
-
+    except SQLAlchemyError:
         db.session.rollback()
 
         return jsonify({
-            "error": str(e)
+            "success": False,
+            "message": "Unable to create employee"
         }), 500
 
 
-# ==========================================
-# 12. PUT - UPDATE EMPLOYEE
-# ==========================================
+@app.route("/api/demo/sync", methods=["GET"])
+def sync_demo():
+    time.sleep(3)
 
-@app.route('/api/employees/<int:employee_id>', methods=['PUT'])
-def update_employee(employee_id):
-
-    employee = db.session.get(Employee, employee_id)
-
-    if employee is None:
-
-        return jsonify({
-            "error": "Employee not found"
-        }), 404
-
-    data = request.get_json(silent=True)
-
-    if not isinstance(data, dict):
-
-        return jsonify({
-            "error": "Valid JSON body required"
-        }), 400
-
-    required_fields = [
-        'name',
-        'email',
-        'department',
-        'salary'
-    ]
-
-    if not all(field in data for field in required_fields):
-
-        return jsonify({
-            "error": "All employee fields are required"
-        }), 400
-
-    name = data['name']
-    email = data['email']
-    department = data['department']
-
-    if not all(
-        isinstance(value, str) and value.strip()
-        for value in [name, email, department]
-    ):
-
-        return jsonify({
-            "error": "Name, email and department must be non-empty strings"
-        }), 400
-
-    try:
-
-        salary = Decimal(str(data['salary']))
-
-        if not salary.is_finite() or salary < 0:
-
-            raise ValueError
-
-    except (InvalidOperation, ValueError, TypeError):
-
-        return jsonify({
-            "error": "Salary must be a valid non-negative number"
-        }), 400
-
-    employee.name = name.strip()
-    employee.email = email.strip()
-    employee.department = department.strip()
-    employee.salary = salary
-
-    try:
-
-        db.session.commit()
-
-        return jsonify({
-            "message": "Employee updated successfully",
-            "employee": employee_to_dict(employee)
-        }), 200
-
-    except IntegrityError:
-
-        db.session.rollback()
-
-        return jsonify({
-            "error": "Email already exists. Use a different email."
-        }), 409
-
-    except Exception as e:
-
-        db.session.rollback()
-
-        return jsonify({
-            "error": str(e)
-        }), 500
+    return jsonify({
+        "message": "Synchronous request completed",
+        "execution": "Blocking"
+    })
 
 
-# ==========================================
-# 13. DELETE - DELETE EMPLOYEE
-# ==========================================
-
-@app.route('/api/employees/<int:employee_id>', methods=['DELETE'])
-def delete_employee(employee_id):
-
-    employee = db.session.get(Employee, employee_id)
-
-    if employee is None:
-
-        return jsonify({
-            "error": "Employee not found"
-        }), 404
-
-    try:
-
-        db.session.delete(employee)
-
-        db.session.commit()
-
-        return jsonify({
-            "message": "Employee deleted successfully"
-        }), 200
-
-    except Exception as e:
-
-        db.session.rollback()
-
-        return jsonify({
-            "error": str(e)
-        }), 500
+async def first_task():
+    await asyncio.sleep(3)
+    return "First task completed"
 
 
-# ==========================================
-# 14. RUN FLASK APPLICATION
-# ==========================================
+async def second_task():
+    await asyncio.sleep(2)
+    return "Second task completed"
 
-if __name__ == '__main__':
 
-    app.run(debug=True)
+@app.route("/api/demo/async", methods=["GET"])
+def async_demo():
+    async def run_tasks():
+        results = await asyncio.gather(
+            first_task(),
+            second_task()
+        )
+
+        return results
+
+    results = asyncio.run(run_tasks())
+
+    return jsonify({
+        "message": "Asynchronous tasks completed",
+        "results": results,
+        "execution": "Concurrent tasks"
+    })
+
+
+if __name__ == "__main__":
+    app.run(
+        host="127.0.0.1",
+        port=5000,
+        debug=True
+    )
