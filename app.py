@@ -1,4 +1,4 @@
-```python
+
 # ==========================================
 # 1. IMPORT REQUIRED LIBRARIES
 # ==========================================
@@ -126,7 +126,7 @@ def get_employees():
 
 # ==========================================
 # 10. GET EMPLOYEE BY ID
-# ==========================================
+# ========================================== 
 
 @app.route('/api/employees/<int:employee_id>', methods=['GET'])
 def get_employee(employee_id):
@@ -367,4 +367,3 @@ def delete_employee(employee_id):
 if __name__ == '__main__':
 
     app.run(debug=True)
-```
