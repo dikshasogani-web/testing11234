@@ -1,47 +1,114 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Employee Directory</title>
-
-    <!-- Connect CSS -->
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='style.css') }}">
+    <title>Employee Management</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-
 <body>
 
-    <main class="container">
+    <div class="container">
+        <h1>Employee Management System</h1>
+        <p class="subtitle">Add and view employees using Flask APIs</p>
 
-        <header class="page-header">
-            <div>
-                <h1>Welcome to Employee Directory</h1>
-                <p class="subtitle">
-                    Manage your employees efficiently.
-                </p>
-            </div>
-        </header>
-
+        <!-- POST API FORM -->
         <section class="card">
+            <h2>Add New Employee</h2>
 
-            <h2>Employee Management System</h2>
+            <form id="employeeForm">
+                <label>Name</label>
+                <input type="text" id="name" placeholder="Enter employee name" required>
 
-            <p>
-                My first web application using Python and Flask!
-            </p>
+                <label>Email</label>
+                <input type="email" id="email" placeholder="Enter email" required>
 
-            <p>
-                We are building an employee management
-                application using Flask and PostgreSQL.
-            </p>
+                <label>Department</label>
+                <input type="text" id="department" placeholder="Enter department" required>
 
+                <label>Salary</label>
+                <input type="number" id="salary" placeholder="Enter salary"
+                       min="0" step="0.01" required>
+
+                <button type="submit">Add Employee</button>
+            </form>
+
+            <h3>POST API Response</h3>
+            <pre id="postResponse">No request sent yet.</pre>
         </section>
 
-    </main>
+        <!-- GET API -->
+        <section class="card">
+            <h2>View Employees</h2>
+
+            <button id="getEmployees">Get All Employees</button>
+
+            <h3>GET API Response</h3>
+            <pre id="getResponse">Click the button to load employees.</pre>
+        </section>
+    </div>
+
+    <script>
+        // POST API: Add employee
+        document.getElementById("employeeForm").addEventListener("submit", async function(event) {
+
+            event.preventDefault();
+
+            const employeeData = {
+                name: document.getElementById("name").value,
+                email: document.getElementById("email").value,
+                department: document.getElementById("department").value,
+                salary: Number(document.getElementById("salary").value)
+            };
+
+            try {
+                const response = await fetch("/api/employees", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(employeeData)
+                });
+
+                const result = await response.json();
+
+                document.getElementById("postResponse").textContent =
+                    "Status: " + response.status + "\n\n" +
+                    JSON.stringify(result, null, 4);
+
+                if (response.ok) {
+                    document.getElementById("employeeForm").reset();
+                    loadEmployees();
+                }
+
+            } catch (error) {
+                document.getElementById("postResponse").textContent =
+                    "Error: " + error.message;
+            }
+        });
+
+
+        // GET API: View all employees
+        async function loadEmployees() {
+
+            try {
+                const response = await fetch("/api/employees");
+
+                const result = await response.json();
+
+                document.getElementById("getResponse").textContent =
+                    "Status: " + response.status + "\n\n" +
+                    JSON.stringify(result, null, 4);
+
+            } catch (error) {
+                document.getElementById("getResponse").textContent =
+                    "Error: " + error.message;
+            }
+        }
+
+        document.getElementById("getEmployees").addEventListener("click", loadEmployees);
+
+    </script>
 
 </body>
 </html>
